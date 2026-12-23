@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { GitMarkers, MonorepoMarkers, NodeMarkers, PythonMarkers } from "../constants.js";
 import { PathfinderErrorCode } from "../errors.js";
-import { findRepositoryRoot } from "../repoRoot.js";
+import { findRepositoryRoot, isWithinOrEqual } from "../repoRoot.js";
 import { ConstraintType, EnforcementLevel } from "../types.js";
 
 describe("Repository Root Discovery", () => {
@@ -461,6 +461,89 @@ describe("Repository Root Discovery", () => {
 
       // No .git anywhere - should eventually stop
       await expect(findRepositoryRoot(deepDir, GitMarkers, { maxDepth: 100 })).rejects.toThrow();
+    });
+  });
+
+  describe("Component-aware boundary and constraint checks", () => {
+    it("should reject sibling-prefixed start path against constraint root with SECURITY_VIOLATION", async () => {
+      const repoDir = join(tempDir, "repo");
+      const siblingStart = join(tempDir, "repo-evil", "a");
+      await mkdir(repoDir, { recursive: true });
+      await mkdir(siblingStart, { recursive: true });
+      await writeFile(join(tempDir, "repo-evil", ".git"), "");
+
+      await expect(
+        findRepositoryRoot(siblingStart, GitMarkers, {
+          boundary: tempDir,
+          constraint: {
+            root: repoDir,
+            type: ConstraintType.REPOSITORY,
+            enforcementLevel: EnforcementLevel.STRICT,
+          },
+        }),
+      ).rejects.toMatchObject({
+        data: { code: PathfinderErrorCode.SECURITY_VIOLATION },
+      });
+    });
+
+    it("should reject sibling-prefixed boundary with INVALID_BOUNDARY", async () => {
+      const boundaryDir = join(tempDir, "b");
+      const siblingStart = join(tempDir, "bb", "c");
+      await mkdir(boundaryDir, { recursive: true });
+      await mkdir(siblingStart, { recursive: true });
+
+      await expect(
+        findRepositoryRoot(siblingStart, GitMarkers, {
+          boundary: boundaryDir,
+        }),
+      ).rejects.toMatchObject({
+        data: { code: PathfinderErrorCode.INVALID_BOUNDARY },
+      });
+    });
+
+    it("should allow equal path (start === root) and true descendant", async () => {
+      const repoDir = join(tempDir, "repo");
+      const nestedDir = join(repoDir, "src", "pkg");
+      await mkdir(nestedDir, { recursive: true });
+      await writeFile(join(repoDir, ".git"), "");
+
+      const constraint = {
+        root: repoDir,
+        type: ConstraintType.REPOSITORY,
+        enforcementLevel: EnforcementLevel.STRICT,
+      };
+
+      const fromEqual = await findRepositoryRoot(repoDir, GitMarkers, {
+        boundary: repoDir,
+        constraint,
+      });
+      expect(fromEqual).toBe(repoDir);
+
+      const fromDescendant = await findRepositoryRoot(nestedDir, GitMarkers, {
+        boundary: repoDir,
+        constraint,
+      });
+      expect(fromDescendant).toBe(repoDir);
+    });
+
+    it("should allow filesystem root / as explicit boundary", async () => {
+      const repoDir = join(tempDir, "root-boundary-repo");
+      const nestedDir = join(repoDir, "sub");
+      await mkdir(nestedDir, { recursive: true });
+      await writeFile(join(repoDir, ".git"), "");
+
+      const found = await findRepositoryRoot(nestedDir, GitMarkers, {
+        boundary: "/",
+      });
+      expect(found).toBe(repoDir);
+    });
+
+    it("should not treat a sibling of home as within home", () => {
+      expect(isWithinOrEqual("/Users/alice2/project", "/Users/alice")).toBe(false);
+      expect(isWithinOrEqual("/Users/alice/project", "/Users/alice")).toBe(true);
+      expect(isWithinOrEqual("/Users/alice", "/Users/alice")).toBe(true);
+      expect(isWithinOrEqual("/any/path", "/")).toBe(true);
+      expect(isWithinOrEqual("/", "/")).toBe(true);
     });
   });
 });

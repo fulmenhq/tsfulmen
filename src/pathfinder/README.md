@@ -155,7 +155,7 @@ Pathfinder handles platform-specific filesystem roots correctly:
 **POSIX (Linux, macOS)**:
 
 - Filesystem root: `/`
-- Boundary validation: `startPath.startsWith(boundary)`
+- Boundary validation: component-aware containment check (exact match or separator-delimited descendant)
 
 **Windows Drive Roots**:
 
