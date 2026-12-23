@@ -10,6 +10,61 @@ _No unreleased changes._
 
 ---
 
+## [0.5.0] - 2026-12-23
+
+**Release Type**: Minor — `@3leaps/sysprims` signal delegation, dependency refresh, and pathfinder boundary fix
+
+<!-- The content of this entry mirrors the evergreen docs/releases/v0.5.0.md. -->
+
+### Overview
+
+`v0.5.0` delegates `@fulmenhq/tsfulmen/signals` (`SignalManager`, pure policy reducer, and
+signal/exit-code catalogs) to `@3leaps/sysprims` (`^0.7.3`) and removes the legacy
+hand-rolled signal stack under `src/foundry/signals`. Loading stays lazy: importing the
+package root, `./foundry`, or any subpath other than `./signals` does not load the native
+sysprims addon. Also refreshes dependencies/security overrides (`vite` `7.3.8`, `fastify`
+`5.12.10`, `vitest` `4.1.12`, `tsup` `9.0.0`, `goneat` `v0.6.12`), raises `engines.node` to
+`>=22.23.4`, and fixes sibling-prefix boundary checks in `pathfinder`.
+
+### Breaking Changes
+
+- Signal exports removed from `./foundry`; import from `@fulmenhq/tsfulmen/signals`.
+  `tsfulmen-signals` CLI binary removed (use `sysprims` CLI).
+- `SignalManager` is now `@3leaps/sysprims`'s manager: `register`, `trigger`, priorities, and
+  per-handler timeouts are gone; `start()` is required; one active manager per process.
+- Bare `new SignalManager()` uses opt-in defaults (no grace, no double-tap, no exit adapter).
+  `fulmenDefaultManager()` installs `process.exit`, 5s (`INT`) / 30s (`TERM`) grace deadlines
+  (cutting off longer shutdown hooks), catalog `SIGINT` double-tap, and Unix `hup` subscription
+  (no-op without `onReload`).
+- `createSignalEndpoint` / `AdminSignalEndpoint` takes `dispatch` instead of `manager`; default
+  allowlist narrowed to `hup`/`term`/`int`/`quit`/`usr1`/`usr2` and validated eagerly at
+  construction; dispatch failures are logged asynchronously after `202` is sent.
+- `createSimpleRateLimiter` throws `RangeError` on zero/negative/non-integer limits and evicts
+  expired/oldest identities past `10_000` entries.
+- On Intel macOS (`darwin-x64`), `./signals` and `tsfulmen-prometheus serve` fail with typed
+  `SysprimsError` (`NotSupported`) at use; all other subpaths work normally.
+- Node.js engine floor raised to `>=22.23.4`.
+
+### Highlights
+
+- **Fulmen defaults & adapters:** `fulmenDefaultPolicy()`, `fulmenDefaultManager()`,
+  `FULMEN_DEFAULT_INT_GRACE_MS`, `FULMEN_DEFAULT_TERM_GRACE_MS`, `MAX_SIGNAL_GLOB_PATTERN`-
+  guarded `matchSignalNames()`, `AdminSignalEndpoint`, constant-time `createBearerTokenAuth`,
+  and sanitized audit logging across signal, config-reload, and control-discovery endpoints.
+- **Fixes & security:** Component-aware boundary/constraint checks in `findRepositoryRoot`;
+  `tsfulmen-prometheus serve` exits promptly on `SIGINT`, `SIGTERM`, and `SIGHUP`; transitive
+  security overrides including `vite` `7.3.8`.
+- **Verification:** Shared `reducer.vectors.json` conformance corpus, Crucible signal/exit-code
+  parity, all-export `dist/` lazy-loading + missing-addon tests, and `verify-embedded-compile`
+  covering `./signals`.
+
+See [`docs/releases/v0.5.0.md`](docs/releases/v0.5.0.md) for full migration snippets.
+
+Install with `bun add @fulmenhq/tsfulmen@0.5.0` or
+`npm install @fulmenhq/tsfulmen@0.5.0`.
+
+---
+
 ## [0.4.2] - 2026-09-08
 
 **Release Type**: Patch — offline file-backed JSON Schema validation

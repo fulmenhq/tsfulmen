@@ -25,20 +25,15 @@ describe("verify-published-package script", () => {
     expect(true).toBe(true);
   });
 
-  it("has proper async/await usage for catalog functions", () => {
+  it("has proper async/await usage and signals checks", () => {
     const scriptContent = readFileSync(scriptPath, "utf-8");
 
-    // Verify getSignalsVersion is awaited
-    expect(scriptContent).toContain("await getSignalsVersion()");
+    expect(scriptContent).toContain("@fulmenhq/tsfulmen/signals");
+    expect(scriptContent).toContain("catalogSource()");
+    expect(scriptContent).toContain("resolveSignal('SIGTERM')");
+    expect(scriptContent).toContain("fulmenDefaultManager()");
 
-    // Verify other async catalog functions are awaited
-    const asyncPatterns = [
-      /await\s+getSignalsVersion\(\)/,
-      /await\s+hash\(/,
-      /await\s+loadIdentity\(/,
-      /await\s+manager\.register\(/,
-      /await\s+manager\.trigger\(/,
-    ];
+    const asyncPatterns = [/await\s+hash\(/, /await\s+loadIdentity\(/, /await\s+manager\.wait\(/];
 
     for (const pattern of asyncPatterns) {
       expect(scriptContent).toMatch(pattern);

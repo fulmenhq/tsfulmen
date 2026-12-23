@@ -3,7 +3,7 @@ import { VERSION } from "../index.js";
 
 describe("tsfulmen", () => {
   it("exports VERSION constant", () => {
-    expect(VERSION).toBe("0.4.2");
+    expect(VERSION).toBe("0.5.0");
   });
 
   it("VERSION is a string", () => {

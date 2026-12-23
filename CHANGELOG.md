@@ -14,6 +14,74 @@ _No unreleased changes._
 
 ---
 
+## [0.5.0] - 2026-12-23
+
+> **Minor — `@3leaps/sysprims` signal delegation, dependency refresh, and pathfinder boundary
+> fix.** Delegates `@fulmenhq/tsfulmen/signals` (`SignalManager`, pure reducer, signal and
+> exit-code catalogs) to `@3leaps/sysprims` (`^0.7.3`) while keeping the package root,
+> `./foundry`, and all other subpaths lazy and native-free on import. Refreshes dependencies
+> and security overrides (Vite `7.3.8`, Fastify `5.12.10`, Vitest `4.1.12`, tsup `9.0.0`,
+> Biome `2.5.15`, `goneat` `v0.6.12`), raises `engines.node` to `>=22.23.4`, and fixes
+> sibling-prefix boundary checks in `pathfinder`.
+
+### Breaking Changes
+
+- **Signal exports removed from `./foundry`** — import signal APIs from
+  `@fulmenhq/tsfulmen/signals`. `./foundry` keeps pure-TS exit-code tables.
+- **`tsfulmen-signals` CLI binary removed** — use the `sysprims` CLI directly.
+- **`SignalManager` delegated to `@3leaps/sysprims`** — `register`, `trigger`, priorities,
+  and per-handler timeouts are removed; call `start()` to attach listeners (one active manager
+  per process). Bare `new SignalManager()` uses sysprims opt-in defaults (no grace, no
+  double-tap, no exit adapter); `fulmenDefaultManager()` installs `process.exit`, 5s/30s grace
+  deadlines (cutting off longer shutdown hooks), catalog `SIGINT` double-tap, and Unix `hup`
+  subscription (no-op unless `onReload` is registered).
+- **`createSignalEndpoint` / `AdminSignalEndpoint` takes `dispatch` instead of `manager`** —
+  default `allowedSignals` narrowed to `hup`/`term`/`int`/`quit`/`usr1`/`usr2` and validated
+  eagerly at construction; dispatch failures are logged asynchronously after `202` is returned.
+- **`createSimpleRateLimiter` validation and bounded eviction** — throws `RangeError` on
+  non-positive/non-integer limits and evicts expired/oldest identities past `maxEntries`
+  (default `10_000`).
+- **Intel macOS (`darwin-x64`)** — no native `@3leaps/sysprims` package; `./signals` and
+  `tsfulmen-prometheus serve` throw typed `SysprimsError` at use while all other subpaths work.
+- **Node.js engine floor** raised to `>=22.23.4`.
+
+### Added
+
+- **Sysprims signal delegation** — `@fulmenhq/tsfulmen/signals` re-exports `SignalManager`,
+  `SignalManagerReducer`, `signalManagerDoubleTapDefaults`, catalog lookups, signal constants,
+  and typed errors from `@3leaps/sysprims@^0.7.3`.
+- **Fulmen default-policy helpers** — `fulmenDefaultPolicy()`, `fulmenDefaultManager()`,
+  `FULMEN_DEFAULT_INT_GRACE_MS` (`5000`), `FULMEN_DEFAULT_TERM_GRACE_MS` (`30000`), and
+  `MAX_SIGNAL_GLOB_PATTERN` (`64`)-guarded `matchSignalNames()`.
+- **`AdminSignalEndpoint`** — class wrapper mirroring `rsfulmen` / `gofulmen` with explicit
+  `dispatch` callback, constant-time bearer auth, and bounded rate limiting.
+
+### Security
+
+- **Pathfinder sibling-prefix boundary fix** — `findRepositoryRoot` uses component-aware
+  containment checks for home, explicit boundary, and constraint root.
+- **HTTP endpoint hardening** — `createBearerTokenAuth` uses `crypto.timingSafeEqual` and
+  rejects non-string headers; signal, config-reload, and control-discovery endpoints reject
+  control characters in `correlation_id` and sanitize logged fields.
+- **Transitive security overrides** — updates `vite` (`7.3.8`), `fast-uri` (`3.1.9`),
+  `picomatch` (`^4.0.7`), `brace-expansion` (`5.1.4`), `cross-spawn` (`7.1.0`), `esbuild`
+  (`0.28.2`), `glob` (`13.0.7`), `minimatch` (`9.0.7`), `rollup` (`4.64.6`), `semver`
+  (`7.8.6`), and `source-map-js` (`1.2.2`).
+
+### Fixed
+
+- **`tsfulmen-prometheus serve` signal termination** — exits promptly on `SIGINT`, `SIGTERM`
+  (exit `0`), and `SIGHUP`.
+
+### Changed
+
+- **Dependencies and toolchain refresh** — adds `@3leaps/sysprims@^0.7.3`, updates `fastify`
+  `5.12.10`, `vitest` `4.1.12`, `tsup` `9.0.0`, `@biomejs/biome` `2.5.15`, `commander`
+  `15.1.0`, `hash-wasm` `4.13.0`, `pino` `10.4.0`, `tar-stream` `3.3.0`, `yaml` `2.9.1`, and
+  pins `goneat` `v0.6.12`.
+
+---
+
 ## [0.4.2] - 2026-09-08
 
 > **Patch — validate JSON or YAML against schema files already on disk.** Downstream
