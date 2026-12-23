@@ -25,7 +25,9 @@ hooks:
     - command: "assess"
       args:
         - "--categories"
-        - "format,lint,security,dependencies"
+        # TypeScript license analysis is not yet implemented in goneat v0.6.12;
+        # `make license-audit` (in `make check-all`) enforces TS license policy.
+        - "format,lint,security"
         - "--fail-on"
         - "high"
         - "--exclude"

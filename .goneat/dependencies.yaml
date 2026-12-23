@@ -60,11 +60,15 @@ cooling:
   grace_period_days: 3  # Time to address violations
   # Trusted exceptions
   exceptions:
-    # FulmenHQ organization packages (our own)
+    # FulmenHQ and 3 Leaps estate packages (our own)
     - pattern: "@fulmenhq/*"
       reason: "FulmenHQ organization packages"
       approved_by: "@3leapsdave"
       approved_date: "2026-01-05"
+    - pattern: "@3leaps/*"
+      reason: "3 Leaps estate packages (cooling-exempt)"
+      approved_by: "@3leapsdave"
+      approved_date: "2026-12-23"
     - pattern: "tsfulmen"
       reason: "Self-reference in development"
       approved_by: "@3leapsdave"

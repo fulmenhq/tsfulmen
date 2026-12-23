@@ -7,7 +7,7 @@
 
 import { access, lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { DEFAULT_MAX_DEPTH } from "./constants.js";
 import { createPathfinderError, PathfinderErrorCode } from "./errors.js";
 import type { FindRepoOptions } from "./types.js";
@@ -68,14 +68,14 @@ export async function findRepositoryRoot(
     validateBoundary(normalizedStart, boundary);
   } else {
     // Default boundary: use home if start is under it, otherwise filesystem root
-    const home = getDefaultBoundary();
-    boundary = normalizedStart.startsWith(home) ? home : "/";
+    const home = resolve(getDefaultBoundary());
+    boundary = isWithinOrEqual(normalizedStart, home) ? home : "/";
   }
 
   // Validate constraint if provided
   if (constraint?.root) {
     const constraintRoot = resolve(constraint.root);
-    if (!normalizedStart.startsWith(constraintRoot)) {
+    if (!isWithinOrEqual(normalizedStart, constraintRoot)) {
       throw createPathfinderError(
         PathfinderErrorCode.SECURITY_VIOLATION,
         `Start path ${normalizedStart} is outside constraint root ${constraintRoot}`,
@@ -111,7 +111,7 @@ export async function findRepositoryRoot(
     // Check if we're outside constraint (if provided)
     if (constraint?.root) {
       const constraintRoot = resolve(constraint.root);
-      if (!currentDir.startsWith(constraintRoot)) {
+      if (!isWithinOrEqual(currentDir, constraintRoot)) {
         // We've walked above the constraint - stop here
         break;
       }
@@ -209,13 +209,32 @@ function validateBoundary(startPath: string, boundary: string): void {
   const normalizedStart = resolve(startPath);
   const normalizedBoundary = resolve(boundary);
 
-  if (!normalizedStart.startsWith(normalizedBoundary)) {
+  if (!isWithinOrEqual(normalizedStart, normalizedBoundary)) {
     throw createPathfinderError(
       PathfinderErrorCode.INVALID_BOUNDARY,
       `Boundary ${boundary} is not an ancestor of start path ${startPath}`,
       { severity: "high", context: { startPath, boundary } },
     );
   }
+}
+
+/**
+ * Component-aware containment check for resolved paths.
+ *
+ * Returns true when `child` equals `parent` or is a descendant separated by
+ * a path separator (preventing sibling-prefix matches such as `/repo-evil`
+ * matching `/repo`). Handles filesystem roots (`/` and Windows drive roots).
+ * Comparison is string-level and case-sensitive after `resolve()`, matching
+ * existing behavior without altering platform casing semantics.
+ *
+ * @internal
+ */
+export function isWithinOrEqual(child: string, parent: string): boolean {
+  if (child === parent) {
+    return true;
+  }
+  const prefix = parent.endsWith(sep) ? parent : `${parent}${sep}`;
+  return child.startsWith(prefix);
 }
 
 /**
