@@ -12,7 +12,6 @@
 
 import { Command } from "commander";
 import { exitCodes } from "../../foundry/exit-codes/index.js";
-import { createSignalManager } from "../../foundry/signals/index.js";
 import { createLogger, LoggingProfile } from "../../logging/index.js";
 import { metrics } from "../index.js";
 import { PromClientNotFoundError } from "./errors.js";
@@ -94,17 +93,24 @@ async function serveCommand(options: {
       refreshOnScrape: options.refreshOnScrape,
     });
 
-    // Setup graceful shutdown
-    const signalManager = createSignalManager();
+    // Setup graceful shutdown (lazy-import signals to keep prometheus subpath native-free on import).
+    // Subscribe only int and term (not hup) since the CLI does not implement config reload;
+    // leaving SIGHUP unhandled lets closing terminals terminate the server cleanly.
+    const { fulmenDefaultPolicy, SignalManager } = await import("../../signals/index.js");
+    const signalManager = new SignalManager({
+      ...fulmenDefaultPolicy(),
+      subscriptions: ["int", "term"],
+    });
+    signalManager.setExitAdapter((code) => {
+      process.exit(code);
+    });
     await registerPrometheusShutdown(exporter, signalManager);
 
     // Also stop HTTP server on shutdown
-    signalManager.register("SIGTERM", async () => {
+    signalManager.onShutdown(async () => {
       await stopMetricsServer(server, 5000, exporter);
     });
-    signalManager.register("SIGINT", async () => {
-      await stopMetricsServer(server, 5000, exporter);
-    });
+    signalManager.start();
 
     cliLogger.info(`Starting Prometheus metrics server`, {
       namespace,

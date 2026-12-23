@@ -28,7 +28,6 @@ export default defineConfig({
     // library graph so they cannot self-execute and shadow a consumer's program
     // under `bun build --compile`. The validate-tsup check skips `bin/*` entries.
     "bin/schema-cli": "src/bin/schema-cli.ts",
-    "bin/signals-cli": "src/bin/signals-cli.ts",
     "bin/prometheus-cli": "src/bin/prometheus-cli.ts",
   },
   format: ["esm"],

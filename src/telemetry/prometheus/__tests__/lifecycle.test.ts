@@ -5,7 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createSignalManager } from "../../../foundry/signals/index.js";
+import { SignalManager } from "../../../signals/index.js";
 import { MetricsRegistry } from "../../registry.js";
 import { PrometheusExporter } from "../exporter.js";
 import { registerPrometheusShutdown } from "../lifecycle.js";
@@ -171,40 +171,47 @@ describe("registerPrometheusShutdown", () => {
     exporter = new PrometheusExporter({ registry });
   });
 
-  test("registers shutdown handlers for SIGTERM and SIGINT", async () => {
-    const signalManager = createSignalManager();
-    const registerSpy = vi.spyOn(signalManager, "register");
+  test("registers shutdown hook on SignalManager", async () => {
+    const signalManager = new SignalManager({ subscriptions: ["int", "term"] });
+    const onShutdownSpy = vi.spyOn(signalManager, "onShutdown");
 
     await registerPrometheusShutdown(exporter, signalManager);
 
-    expect(registerSpy).toHaveBeenCalledWith("SIGTERM", expect.any(Function));
-    expect(registerSpy).toHaveBeenCalledWith("SIGINT", expect.any(Function));
+    expect(onShutdownSpy).toHaveBeenCalledWith(expect.any(Function));
+    signalManager.close();
   });
 
-  test("calls stopRefresh when shutdown signal received", async () => {
-    const signalManager = createSignalManager();
+  test("calls stopRefresh when shutdown hook executes", async () => {
+    const signalManager = new SignalManager({ subscriptions: ["int", "term"] });
     const stopRefreshSpy = vi.spyOn(exporter, "stopRefresh").mockResolvedValue();
 
-    await registerPrometheusShutdown(exporter, signalManager);
+    let capturedHook: ((signalId: string) => void | Promise<void>) | undefined;
+    vi.spyOn(signalManager, "onShutdown").mockImplementation((hook) => {
+      capturedHook = hook;
+    });
 
-    // Trigger SIGTERM
-    await signalManager.trigger("SIGTERM");
+    await registerPrometheusShutdown(exporter, signalManager);
+    expect(capturedHook).toBeDefined();
+    await capturedHook?.("term");
 
     expect(stopRefreshSpy).toHaveBeenCalled();
+    signalManager.close();
   });
 
   test("performs final refresh on shutdown", async () => {
-    const signalManager = createSignalManager();
+    const signalManager = new SignalManager({ subscriptions: ["int", "term"] });
     const refreshSpy = vi.spyOn(exporter, "refresh").mockResolvedValue();
 
+    let capturedHook: ((signalId: string) => void | Promise<void>) | undefined;
+    vi.spyOn(signalManager, "onShutdown").mockImplementation((hook) => {
+      capturedHook = hook;
+    });
+
     exporter.startRefresh();
-
     await registerPrometheusShutdown(exporter, signalManager);
+    await capturedHook?.("int");
 
-    // Trigger SIGINT
-    await signalManager.trigger("SIGINT");
-
-    // Should have called refresh for final sync
     expect(refreshSpy).toHaveBeenCalled();
+    signalManager.close();
   });
 });
