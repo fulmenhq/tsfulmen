@@ -4,10 +4,10 @@
  * Framework-agnostic scaffold for a control-plane discovery endpoint.
  */
 
-import { buildRuntimeInfo } from "../../appidentity/runtime.js";
-import type { Identity } from "../../appidentity/types.js";
-import type { AuthHook, AuthResult } from "./http-helper.js";
-import type { FallbackLogger, TelemetryEmitter } from "./windows.js";
+import { buildRuntimeInfo } from "../appidentity/runtime.js";
+import type { Identity } from "../appidentity/types.js";
+import { type AuthHook, type AuthResult, sanitizeLogField } from "./http-helper.js";
+import type { SignalLogger, TelemetryEmitter } from "./types.js";
 
 export interface ControlEndpointDescriptor {
   method: string;
@@ -46,7 +46,7 @@ export interface ControlDiscoveryEndpointOptions {
   auth?: AuthHook;
   authSummary?: string;
 
-  logger?: FallbackLogger;
+  logger?: SignalLogger;
   telemetry?: TelemetryEmitter;
 }
 
@@ -65,20 +65,18 @@ export function createControlDiscoveryEndpoint(options: ControlDiscoveryEndpoint
       if (!authResult.authenticated) {
         if (logger) {
           logger.warn("Control discovery endpoint: authentication failed", {
-            reason: authResult.reason,
+            reason: authResult.reason ? sanitizeLogField(authResult.reason, 512) : undefined,
           });
         }
-
         if (telemetry) {
           telemetry.emit("fulmen.control.discovery.auth_failed", {
             service: identity.app.binary_name,
           });
         }
-
         return {
           status: "error",
           error: "authentication_failed",
-          message: authResult.reason || "Authentication required",
+          message: "Authentication required",
           statusCode: 401,
         };
       }

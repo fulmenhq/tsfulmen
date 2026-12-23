@@ -1,84 +1,71 @@
 #!/usr/bin/env bun
 /**
- * Verify Signals Parity Script
+ * Verify Signals & Exit-Code Parity Script
  *
- * Validates that TSFulmen's signal catalog can be loaded and has expected structure.
- * Detailed parity tests are in src/foundry/signals/__tests__/parity.test.ts
+ * Validates that @3leaps/sysprims catalog tables (re-exported via src/signals)
+ * match the embedded Crucible SSOT signals.yaml and exit-code tables.
  */
 
-import { exitCodes } from "../src/foundry/exit-codes/index.js";
-import { getSignalCatalog, getSignalsVersion } from "../src/foundry/signals/catalog.js";
+import { parse as parseYaml } from "yaml";
+import { getAssetResolver } from "../src/assets/index.js";
+import { ensureFoundryAssetsRegistered } from "../src/foundry/embedded-assets.js";
+import { exitCodeMetadata, exitCodes } from "../src/foundry/exit-codes/index.js";
+import {
+  catalogSource,
+  exitCodeInfo,
+  listCatalogSignals,
+  resolveSignal,
+} from "../src/signals/index.js";
+
+interface CrucibleSignalRow {
+  id: string;
+  name: string;
+  unix_number: number;
+}
 
 async function main() {
-  console.log("Verifying signals catalog integrity...\n");
+  console.log("Verifying sysprims signals & exit-code catalog parity...\n");
 
   try {
-    const version = await getSignalsVersion();
-    const catalog = await getSignalCatalog();
+    ensureFoundryAssetsRegistered();
+    const resolver = getAssetResolver();
+    const yamlText = await resolver.read("config/crucible-ts/library/foundry/signals.yaml");
+    const crucibleCatalog = parseYaml(yamlText) as { signals: CrucibleSignalRow[] };
 
-    console.log(`✓ Version: ${version}`);
-    console.log(`✓ Signals loaded: ${catalog.signals.length}`);
-    console.log(`✓ Behaviors loaded: ${catalog.behaviors.length}`);
+    const source = catalogSource();
+    const sysprimsSignals = listCatalogSignals();
+    console.log(`✓ sysprims catalog source: ${source.contract} (${source.ref})`);
+    console.log(`✓ sysprims signals loaded: ${sysprimsSignals.length}`);
 
-    // Verify expected signals are present
-    const expectedSignals = [
-      "SIGTERM",
-      "SIGINT",
-      "SIGHUP",
-      "SIGQUIT",
-      "SIGPIPE",
-      "SIGALRM",
-      "SIGUSR1",
-      "SIGUSR2",
-    ];
-    const missingSignals = expectedSignals.filter(
-      (name) => !catalog.signals.find((s) => s.name === name),
-    );
-
-    if (missingSignals.length > 0) {
-      console.error(`❌ Missing expected signals: ${missingSignals.join(", ")}`);
-      process.exit(exitCodes.EXIT_DATA_INVALID);
-    }
-
-    console.log(`✓ All expected signals present`);
-
-    // Verify expected behaviors (use actual IDs from catalog)
-    const expectedBehaviors = [
-      "graceful_shutdown",
-      "graceful_shutdown_with_double_tap",
-      "reload_via_restart",
-      "immediate_exit",
-      "custom",
-      "observe_only",
-    ];
-    const missingBehaviors = expectedBehaviors.filter(
-      (id) => !catalog.behaviors.find((b) => b.id === id),
-    );
-
-    if (missingBehaviors.length > 0) {
-      console.error(`❌ Missing expected behaviors: ${missingBehaviors.join(", ")}`);
-      process.exit(exitCodes.EXIT_DATA_INVALID);
-    }
-
-    console.log(`✓ All expected behaviors present`);
-
-    // Verify each signal has required properties
-    for (const signal of catalog.signals) {
-      if (!signal.name || !signal.description || !signal.default_behavior) {
-        console.error(`❌ Signal ${signal.name || "unknown"} missing required properties`);
+    for (const row of crucibleCatalog.signals) {
+      const resolved = resolveSignal(row.id);
+      const expectedName = row.name.replace(/^SIG/, "");
+      const resolvedShort = resolved.name.replace(/^SIG/, "");
+      if (resolved.id !== row.id || resolvedShort !== expectedName) {
+        console.error(
+          `❌ Signal mismatch for ${row.id}: expected ${row.name}, got ${resolved.id}/${resolved.name}`,
+        );
         process.exit(exitCodes.EXIT_DATA_INVALID);
       }
     }
+    console.log(`✓ All ${crucibleCatalog.signals.length} Crucible signals match sysprims catalog`);
 
-    console.log(`✓ All signals have required properties`);
+    const metadataEntries = Object.values(exitCodeMetadata);
+    for (const meta of metadataEntries) {
+      const sp = exitCodeInfo(meta.code);
+      if (sp.code !== meta.code || sp.name !== meta.name) {
+        console.error(
+          `❌ Exit code mismatch for ${meta.code}: expected ${meta.name}, got ${sp.name}`,
+        );
+        process.exit(exitCodes.EXIT_DATA_INVALID);
+      }
+    }
+    console.log(`✓ All ${metadataEntries.length} Crucible exit codes match sysprims catalog`);
 
-    console.log("\n✅ Signal catalog integrity check passed");
-    console.log(
-      "Note: Detailed parity tests run in test suite (src/foundry/signals/__tests__/parity.test.ts)",
-    );
+    console.log("\n✅ Signal and exit-code catalog parity check passed");
     process.exit(exitCodes.EXIT_SUCCESS);
   } catch (error) {
-    console.error("Error verifying signals catalog:", (error as Error).message);
+    console.error("Error verifying signals parity:", (error as Error).message);
     process.exit(exitCodes.EXIT_FAILURE);
   }
 }

@@ -1,16 +1,22 @@
 /**
  * HTTP Config Reload Endpoint Helper
  *
- * Framework-agnostic scaffold for POST /admin/config/reload.
- *
- * Unlike the signal-based reload handler, this helper is synchronous from the
- * perspective of the caller (it returns a response object). Applications can
- * choose whether to apply config live or initiate a restart.
+ * Framework-agnostic scaffold for `POST /admin/config/reload`.
  */
 
-import type { AuthHook, AuthResult, RateLimitResult } from "./http-helper.js";
+import { randomBytes } from "node:crypto";
+import {
+  type AuthHook,
+  type AuthResult,
+  hasControlChars,
+  type RateLimitResult,
+  sanitizeLogField,
+} from "./http-helper.js";
 import type { ConfigLoader, ConfigValidator } from "./reload.js";
-import type { FallbackLogger, TelemetryEmitter } from "./windows.js";
+import type { SignalLogger, TelemetryEmitter } from "./types.js";
+
+const MAX_CORRELATION_ID_LENGTH = 128;
+const MAX_REASON_LENGTH = 512;
 
 export interface ConfigReloadRequest {
   reason?: string;
@@ -42,7 +48,7 @@ export interface ConfigReloadEndpointOptions<T = unknown> {
   auth: AuthHook;
   rateLimit?: ConfigReloadRateLimitHook;
 
-  logger?: FallbackLogger;
+  logger?: SignalLogger;
   telemetry?: TelemetryEmitter;
 }
 
@@ -55,32 +61,50 @@ export function createConfigReloadEndpoint<T = unknown>(
   const { loader, validator, onReload, auth, rateLimit, logger, telemetry } = options;
 
   return async (payload: ConfigReloadRequest, req: unknown) => {
-    const correlationId = payload.correlation_id ?? generateCorrelationId();
+    const rawCorr = payload?.correlation_id;
+    let correlationId: string;
+    if (rawCorr === undefined || rawCorr === null) {
+      correlationId = generateCorrelationId();
+    } else if (
+      typeof rawCorr !== "string" ||
+      hasControlChars(rawCorr) ||
+      rawCorr.trim().length === 0 ||
+      rawCorr.trim().length > MAX_CORRELATION_ID_LENGTH
+    ) {
+      return {
+        status: "error",
+        error: "invalid_request",
+        message: "correlation_id must be a non-empty printable string (max 128 chars)",
+        statusCode: 400,
+      };
+    } else {
+      correlationId = rawCorr.trim();
+    }
 
     const authResult: AuthResult = await auth(req);
     if (!authResult.authenticated) {
       if (logger) {
         logger.warn("Config reload endpoint: authentication failed", {
           correlation_id: correlationId,
-          reason: authResult.reason,
+          reason: authResult.reason
+            ? sanitizeLogField(authResult.reason, MAX_REASON_LENGTH)
+            : undefined,
         });
       }
-
       if (telemetry) {
         telemetry.emit("fulmen.config.http_endpoint.auth_failed", {
           correlation_id: correlationId,
         });
       }
-
       return {
         status: "error",
         error: "authentication_failed",
-        message: authResult.reason || "Authentication required",
+        message: "Authentication required",
         statusCode: 401,
       };
     }
 
-    const identity = authResult.identity || "unknown";
+    const identity = sanitizeLogField(authResult.identity || "unknown", MAX_CORRELATION_ID_LENGTH);
 
     if (rateLimit) {
       const rateLimitResult = await rateLimit(identity);
@@ -91,13 +115,11 @@ export function createConfigReloadEndpoint<T = unknown>(
             identity,
           });
         }
-
         if (telemetry) {
           telemetry.emit("fulmen.config.http_endpoint.rate_limited", {
             correlation_id: correlationId,
           });
         }
-
         return {
           status: "error",
           error: "rate_limit_exceeded",
@@ -125,14 +147,12 @@ export function createConfigReloadEndpoint<T = unknown>(
               error_count: validation.errors?.length ?? 0,
             });
           }
-
           if (telemetry) {
             telemetry.emit("fulmen.config.http_endpoint.reload_rejected", {
               correlation_id: correlationId,
               reason: "validation_failed",
             });
           }
-
           return {
             status: "error",
             error: "validation_failed",
@@ -152,11 +172,13 @@ export function createConfigReloadEndpoint<T = unknown>(
           correlation_id: correlationId,
         });
       }
-
       if (logger) {
         logger.info("Config reload endpoint: reload accepted", {
           correlation_id: correlationId,
-          reason: payload.reason,
+          reason:
+            typeof payload?.reason === "string"
+              ? sanitizeLogField(payload.reason, MAX_REASON_LENGTH)
+              : undefined,
         });
       }
 
@@ -168,23 +190,22 @@ export function createConfigReloadEndpoint<T = unknown>(
       };
     } catch (error) {
       if (logger) {
+        const rawMsg = error instanceof Error ? error.message : String(error);
         logger.warn("Config reload endpoint: reload failed", {
           correlation_id: correlationId,
-          error: error instanceof Error ? error.message : String(error),
+          error: sanitizeLogField(rawMsg, MAX_REASON_LENGTH),
         });
       }
-
       if (telemetry) {
         telemetry.emit("fulmen.config.http_endpoint.reload_error", {
           correlation_id: correlationId,
           error_type: error instanceof Error ? error.constructor.name : "unknown",
         });
       }
-
       return {
         status: "error",
         error: "reload_failed",
-        message: error instanceof Error ? error.message : String(error),
+        message: "Configuration reload failed",
         statusCode: 500,
       };
     }
@@ -192,5 +213,5 @@ export function createConfigReloadEndpoint<T = unknown>(
 }
 
 function generateCorrelationId(): string {
-  return `cfg-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+  return `cfg-${Date.now()}-${randomBytes(4).toString("hex")}`;
 }

@@ -20,7 +20,7 @@ SFETCH_INSTALL_URL ?= https://github.com/3leaps/sfetch/releases/latest/download/
 .PHONY: version-bump-major version-bump-minor version-bump-patch version-bump-calver license-audit
 .PHONY: release-check release-prepare release-build release-clean release-guard-tag-version release-tag release-verify-tag
 .PHONY: typecheck check-all quality precommit prepush test-watch test-coverage
-.PHONY: verify-schema-export validate-app-identity verify-app-identity-parity validate-signals verify-signals-parity
+.PHONY: verify-schema-export validate-app-identity verify-app-identity-parity verify-signals-parity
 .PHONY: verify-artifacts verify-local-install verify-published-package adr-validate adr-new
 
 # Default target
@@ -244,11 +244,6 @@ validate-app-identity: ## Validate .fulmen/app.yaml against schema
 
 verify-app-identity-parity: ## Verify identity parity with Crucible snapshot
 	@bun scripts/verify-app-identity.ts
-
-validate-signals: ## Validate signal catalog and configuration
-	@echo "Validating signal catalog..."
-	@bun run src/bin/signals-cli.ts platform
-	@echo "✅ Signal catalog validation passed"
 
 verify-signals-parity: ## Verify signals parity with Crucible snapshot
 	@bun scripts/verify-signals-parity.ts

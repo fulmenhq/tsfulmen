@@ -102,7 +102,7 @@ function main(): void {
 
     if (content.includes(DEDUP_MARKER)) dedupCount++;
     for (const [domain, marker] of Object.entries(DOMAIN_MARKERS)) {
-      if (!isEntry && content.includes(marker)) domainFiles[domain]++;
+      if (content.includes(marker)) domainFiles[domain]++;
     }
 
     if (isEntry) {
@@ -132,10 +132,12 @@ function main(): void {
         `(>1 = duplication; 0 = corpus missing from dist)`,
     );
   }
-  // Each embedded domain must be present in some chunk (catches a dropped domain).
+  // Each embedded domain must be present in dist (catches a dropped domain).
+  // Single-consumer domains (e.g. foundry after signals delegated to sysprims)
+  // may be inlined into their sole entry by tsup while staying under MAX_ENTRY_BYTES.
   for (const [domain, count] of Object.entries(domainFiles)) {
     if (count === 0) {
-      failures.push(`embedded domain "${domain}" not found in any dist chunk`);
+      failures.push(`embedded domain "${domain}" not found in any dist file`);
     }
   }
 
