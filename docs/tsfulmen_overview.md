@@ -103,60 +103,67 @@ See [Error Handling Standard](crucible-ts/standards/library/modules/error-handli
 
 ## Signal Handling & Graceful Shutdown
 
-TSFulmen implements the Crucible Signal Handling standard (v1.0.0) with cross-platform support, graceful shutdown patterns, and Windows fallback strategies.
+TSFulmen delegates signal catalogs, the pure policy reducer, and runtime `SignalManager` to
+`@3leaps/sysprims` under `@fulmenhq/tsfulmen/signals`, with Fulmen default-policy helpers and
+HTTP control-plane adapters layered on top.
 
 ### Signal Manager
 
 ```typescript
-import {
-  createSignalManager,
-  onShutdown,
-  onReload,
-} from "@fulmenhq/tsfulmen/foundry";
+import { fulmenDefaultManager } from "@fulmenhq/tsfulmen/signals";
 
-// Create signal manager
-const manager = createSignalManager({
-  logger,
-  telemetry,
-  handlerTimeout: 30000, // 30s default
-});
+// Create signal manager with Fulmen defaults (int/term + Unix hup, double-tap, 5s/30s grace)
+const manager = fulmenDefaultManager();
 
-// Register graceful shutdown handlers (SIGTERM, SIGINT)
-onShutdown(manager, async () => {
+// Register graceful shutdown hook (SIGTERM, SIGINT)
+manager.onShutdown(async (signalId) => {
   await db.close();
   await server.close();
-  console.log("Graceful shutdown complete");
+  console.log(`Graceful shutdown complete (${signalId})`);
 });
 
-// Register config reload handler (SIGHUP)
-onReload(manager, async () => {
+// Register config reload hook (SIGHUP)
+manager.onReload(async () => {
   const newConfig = await loadConfig();
   await applyConfig(newConfig);
   console.log("Config reloaded successfully");
 });
+
+manager.start();
+await manager.wait();
+manager.close();
 ```
 
-### Windows Fallback
+### HTTP Admin Signal Endpoint
 
-On Windows, unsupported signals (SIGHUP, SIGUSR1, SIGUSR2) automatically fall back to HTTP-based triggering:
+Applications that expose an administrative signal endpoint (for example on Windows or behind a
+control plane) wire `AdminSignalEndpoint` / `createSignalEndpoint` with an explicit `dispatch`
+callback:
 
 ```typescript
 import {
-  createSignalEndpoint,
+  AdminSignalEndpoint,
   createBearerTokenAuth,
-} from "@fulmenhq/tsfulmen/foundry";
+  createSimpleRateLimiter,
+} from "@fulmenhq/tsfulmen/signals";
 
-// Create HTTP endpoint for Windows signal fallback
-const handler = createSignalEndpoint({
-  manager,
-  auth: createBearerTokenAuth(process.env.ADMIN_TOKEN),
+const endpoint = new AdminSignalEndpoint({
+  auth: createBearerTokenAuth(process.env.ADMIN_TOKEN ?? ""),
   rateLimit: createSimpleRateLimiter(10), // 10 req/min
+  allowedSignals: ["SIGHUP", "SIGTERM"],
+  dispatch: async (signalId, meta) => {
+    if (signalId === "hup") {
+      await reloadConfig(meta.correlationId);
+    } else if (signalId === "term") {
+      await beginGracefulShutdown(meta.correlationId);
+    }
+  },
 });
 
 // Wire to Express/Fastify
 app.post("/admin/signal", async (req, res) => {
-  const result = await handler(req.body, req);
-  res.status(result.status === "accepted" ? 202 : 400).json(result);
+  const result = await endpoint.handle(req.body, req);
+  res.status(result.statusCode ?? 400).json(result);
 });
 ```
 

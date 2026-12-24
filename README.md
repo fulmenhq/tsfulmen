@@ -9,7 +9,7 @@ Every team writes their own HTTP status helpers, exit code enums, and country co
 - **Cross-language parity**: Same exit codes, signals, and schemas as gofulmen, rsfulmen, pyfulmen
 - **Type-safe**: Full TypeScript types with strict mode throughout
 
-**Lifecycle Phase**: `beta` | **Version**: 0.4.2
+**Lifecycle Phase**: `beta` | **Version**: 0.5.0
 
 **Install**: `bun add @fulmenhq/tsfulmen` (or `npm install @fulmenhq/tsfulmen`)
 
@@ -43,7 +43,7 @@ Every team writes their own HTTP status helpers, exit code enums, and country co
 - ✅ **Compile-Safe Assets** - SSOT schemas, foundry catalogs, and telemetry taxonomy resolve with no filesystem (`AssetResolver` + `TSFULMEN_ASSET_MODE`), so schema validation and standalone `serve` run inside a `bun --compile` single-file binary
 - ✅ **Foundry Module** - Pattern catalogs, HTTP statuses, MIME detection, similarity (278 tests)
 - ✅ **Exit Codes** - Standardized process exit codes with simplified modes and platform detection (34 tests)
-- ✅ **Signal Handling** - Cross-platform signal handling with graceful shutdown and Windows fallback (180 tests)
+- ✅ **Signal Handling** - `@3leaps/sysprims`-backed `SignalManager`, pure policy reducer, `fulmenDefaultManager()`, and HTTP control-plane adapters (lazy-loaded under `@fulmenhq/tsfulmen/signals`)
 - ✅ **Application Identity** - .fulmen/app.yaml discovery with caching and validation (93 tests)
 - ✅ **Pathfinder** - Filesystem traversal, repository root discovery with security boundaries, checksums, and observability (70 tests)
 - ✅ **Three-Layer Config Loading** - Defaults → User → Env pattern with schema validation (6 tests)
@@ -747,41 +747,39 @@ if (info.retryHint === "retry") {
 
 See [Exit Codes Application Guide](docs/crucible-ts/standards/fulmen/exit-codes/README.md) for complete documentation.
 
-### Signals CLI (Developer Tool)
+### Signal Handling (`@fulmenhq/tsfulmen/signals`)
 
-TSFulmen includes a CLI for signal catalog exploration and debugging:
+Signal handling, the pure policy reducer, and signal/exit-code catalogs are delegated to
+`@3leaps/sysprims` under `@fulmenhq/tsfulmen/signals` (lazy-loaded so importing the package
+root or other subpaths does not load the native addon):
 
-```bash
-# List all signals with platform support
-bunx tsx src/foundry/signals/cli.ts show
+```typescript
+import { fulmenDefaultManager } from "@fulmenhq/tsfulmen/signals";
 
-# Show specific signal details
-bunx tsx src/foundry/signals/cli.ts show SIGTERM
-bunx tsx src/foundry/signals/cli.ts show HUP    # Name normalization supported
+const manager = fulmenDefaultManager();
 
-# Show behaviors
-bunx tsx src/foundry/signals/cli.ts show --behaviors
-bunx tsx src/foundry/signals/cli.ts show graceful_shutdown --behaviors
+manager.onReload(async () => {
+  await reloadConfig();
+});
 
-# Show platform capabilities
-bunx tsx src/foundry/signals/cli.ts platform
-bunx tsx src/foundry/signals/cli.ts platform --json
+manager.onShutdown(async (signalId) => {
+  console.log(`Shutting down on ${signalId}`);
+  await closeServer();
+});
 
-# Validate signal configuration file
-bunx tsx src/foundry/signals/cli.ts validate config/signals.yaml
+manager.start();
+await manager.wait();
+manager.close();
 ```
 
-**Makefile Targets**:
+**Makefile Target**:
 
 ```bash
-# Validate signal catalog integrity
-make validate-signals
-
-# Verify signals parity with Crucible
+# Verify sysprims signals & exit-code parity with Crucible SSOT
 make verify-signals-parity
 ```
 
-**Note**: The CLI is a developer tool for exploring the signal catalog and debugging configurations. Production applications should use the library API directly (`@fulmenhq/tsfulmen/signals`).
+For command-line signal catalog exploration, use the `sysprims` CLI directly.
 
 ### MIME Type Detection
 

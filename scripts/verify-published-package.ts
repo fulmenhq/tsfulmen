@@ -60,7 +60,8 @@ try {
 import assert from 'node:assert/strict';
 import { VERSION } from '@fulmenhq/tsfulmen';
 import { hash } from '@fulmenhq/tsfulmen/fulhash';
-import { getSignalsVersion, createSignalManager, exitCodes, getExitCodeInfo } from '@fulmenhq/tsfulmen/foundry';
+import { exitCodes, getExitCodeInfo } from '@fulmenhq/tsfulmen/foundry';
+import { catalogSource, fulmenDefaultManager, resolveSignal } from '@fulmenhq/tsfulmen/signals';
 import { loadIdentity } from '@fulmenhq/tsfulmen/appidentity';
 import { loadConfig } from '@fulmenhq/tsfulmen/config';
 // @ts-ignore - checking deep import path
@@ -78,15 +79,14 @@ console.log('  - Validating exit code catalog');
 assert.ok(exitCodes.EXIT_SUCCESS === 0);
 assert.equal(getExitCodeInfo(143)?.name, 'EXIT_SIGNAL_TERM');
 
-console.log('  - Validating signal catalog');
-assert.equal(await getSignalsVersion(), 'v1.0.0');
-const manager = createSignalManager({ testMode: true });
-let invoked = false;
-await manager.register('SIGTERM', () => {
-  invoked = true;
-});
-await manager.trigger('SIGTERM');
-assert.ok(invoked, 'Signal handler should have been invoked');
+console.log('  - Validating signal catalog and SignalManager');
+assert.ok(catalogSource().ref);
+assert.equal(resolveSignal('SIGTERM').id, 'term');
+const manager = fulmenDefaultManager();
+const readiness = manager.start();
+assert.ok(readiness.subscribed.includes('term'), 'SignalManager should subscribe term');
+manager.close();
+await manager.wait();
 
 console.log('  - Testing app identity loader (test injection)');
 const identity = await loadIdentity({

@@ -354,13 +354,14 @@ import {
   PrometheusExporter,
   registerPrometheusShutdown,
 } from "@fulmenhq/tsfulmen/telemetry/prometheus";
-import { createSignalManager } from "@fulmenhq/tsfulmen/signals";
+import { fulmenDefaultManager } from "@fulmenhq/tsfulmen/signals";
 
 const exporter = new PrometheusExporter();
-const signalManager = createSignalManager();
+const signalManager = fulmenDefaultManager();
 
-// Register shutdown handlers for SIGTERM/SIGINT
+// Register shutdown hook for SIGTERM/SIGINT and attach listeners
 await registerPrometheusShutdown(exporter, signalManager);
+signalManager.start();
 
 // Start background refresh
 exporter.startRefresh({ intervalMs: 15000 });
@@ -593,10 +594,11 @@ metrics.histogram("request_duration_ms").observe(duration);
 
    ```typescript
    import { registerPrometheusShutdown } from "@fulmenhq/tsfulmen/telemetry/prometheus";
-   import { createSignalManager } from "@fulmenhq/tsfulmen/signals";
+   import { fulmenDefaultManager } from "@fulmenhq/tsfulmen/signals";
 
-   const signalManager = createSignalManager();
+   const signalManager = fulmenDefaultManager();
    await registerPrometheusShutdown(exporter, signalManager);
+   signalManager.start();
    ```
 
 ## Examples

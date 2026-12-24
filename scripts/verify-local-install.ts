@@ -72,7 +72,7 @@ async function main() {
     console.log("4️⃣  Running runtime tests...\n");
 
     const testScript = `
-import { getSignal, listSignals, getSignalCatalog } from '@fulmenhq/tsfulmen/foundry';
+import { catalogSource, fulmenDefaultManager, listCatalogSignals, resolveSignal } from '@fulmenhq/tsfulmen/signals';
 import { loadPatternCatalog } from '@fulmenhq/tsfulmen/foundry';
 import { loadConfig } from '@fulmenhq/tsfulmen/config';
 import { hashString } from '@fulmenhq/tsfulmen/fulhash';
@@ -84,34 +84,29 @@ import { metrics } from '@fulmenhq/tsfulmen/telemetry';
 import { getAssetResolver } from '@fulmenhq/tsfulmen/assets';
 
 async function testCatalogLoading() {
-  // Test 1: Signal catalog loading (PRIMARY TEST FOR v0.1.10 FIX)
-  // This is the catalog that was broken in v0.1.9 due to path resolution
-  const signals = await listSignals();
+  // Test 1: Signal catalog & manager via @fulmenhq/tsfulmen/signals (sysprims)
+  const signals = listCatalogSignals();
   if (signals.length === 0) {
     throw new Error('Signal catalog loaded but returned no signals');
   }
 
-  const sigterm = await getSignal('SIGTERM');
-  if (!sigterm) {
+  const sigterm = resolveSignal('SIGTERM');
+  if (!sigterm || sigterm.id !== 'term') {
     throw new Error('SIGTERM signal not found in catalog');
   }
 
-  // Verify signal has expected structure (just check it's an object with some properties)
-  if (typeof sigterm !== 'object' || Object.keys(sigterm).length === 0) {
-    throw new Error('SIGTERM signal has invalid structure');
+  // Test 2: Catalog provenance and SignalManager start/close lifecycle
+  const source = catalogSource();
+  if (!source.ref) {
+    throw new Error('Signal catalog missing provenance ref');
   }
-
-  // Test 2: Get full signal catalog with version
-  const catalog = await getSignalCatalog();
-  if (!catalog.version) {
-    throw new Error('Signal catalog missing version field');
+  const manager = fulmenDefaultManager();
+  const readiness = manager.start();
+  if (!readiness.subscribed || readiness.subscribed.length === 0) {
+    throw new Error('SignalManager subscribed 0 signals');
   }
-  if (!catalog.signals || catalog.signals.length === 0) {
-    throw new Error('Signal catalog has no signals array');
-  }
-  if (!catalog.behaviors || catalog.behaviors.length === 0) {
-    throw new Error('Signal catalog has no behaviors array');
-  }
+  manager.close();
+  await manager.wait();
 
   // Test 3: Pattern catalog loading (verifies main foundry loader too)
   const patterns = await loadPatternCatalog();
@@ -153,10 +148,10 @@ async function testCatalogLoading() {
   console.log(JSON.stringify({
     success: true,
     signalsCount: signals.length,
-    behaviorsCount: catalog.behaviors.length,
+    subscribedCount: readiness.subscribed.length,
     patternsCount: patterns.patterns.length,
-    catalogVersion: catalog.version,
-    sigtermId: sigterm.id || 'SIGTERM',
+    catalogVersion: source.ref,
+    sigtermId: sigterm.id,
     configLoaded: true,
     fulpackLoaded: true,
     fulhashLoaded: true,
@@ -200,7 +195,7 @@ testCatalogLoading().catch(err => {
         results.push({ name: "Pattern catalog path resolution", passed: true });
 
         console.log(
-          `   ${GREEN}✅ Signal catalog:${RESET} ${result.signalsCount} signals, ${result.behaviorsCount} behaviors`,
+          `   ${GREEN}✅ Signal catalog:${RESET} ${result.signalsCount} signals, ${result.subscribedCount} manager subscriptions`,
         );
         console.log(
           `   ${GREEN}✅ Pattern catalog:${RESET} ${result.patternsCount} patterns loaded`,
